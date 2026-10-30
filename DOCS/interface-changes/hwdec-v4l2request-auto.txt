@@ -1,0 +1,1 @@
+add `v4l2request` and `v4l2request-copy` to the hwdecs that `--hwdec=auto` and `--hwdec=auto-copy` try
