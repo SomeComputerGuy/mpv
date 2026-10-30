@@ -1368,6 +1368,10 @@ Video
     :nvdec-copy: copies video back to system RAM (Any platform CUDA is available)
     :drm:       requires ``--vo=gpu`` or ``--vo=gpu-next`` (Linux only)
     :drm-copy:   copies video back to system RAM (Linux only)
+    :v4l2request: requires ``--vo=gpu``, ``--vo=gpu-next`` or ``--vo=dmabuf-wayland``
+                  (Linux with V4L2 stateless decoders, e.g. Rockchip, Allwinner,
+                  MediaTek, NXP; needs an FFmpeg with the V4L2 Request API hwaccels)
+    :v4l2request-copy: copies video back to system RAM (Linux only)
     :vulkan:    requires ``--vo=gpu-next`` (Any platform with Vulkan Video Decoding)
     :vulkan-copy: copies video back to system RAM (Any platform with Vulkan Video Decoding)
 
