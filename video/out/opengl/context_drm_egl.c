@@ -667,6 +667,25 @@ static bool drm_egl_init(struct ra_ctx *ctx)
         goto err;
     }
 
+    struct gbm_bo *spare[4];
+    int num_spare = 0;
+    while (num_spare < MPMIN(ctx->vo->opts->swapchain_depth, (int)MP_ARRAY_SIZE(spare)) &&
+           gbm_surface_has_free_buffers(p->gbm.surface))
+    {
+        p->gl.ClearColor(0, 0, 0, 0);
+        p->gl.Clear(GL_COLOR_BUFFER_BIT);
+        eglSwapBuffers(p->egl.display, p->egl.surface);
+        struct gbm_bo *bo = gbm_surface_lock_front_buffer(p->gbm.surface);
+        if (!bo)
+            break;
+        update_framebuffer_from_bo(ctx, bo);
+        spare[num_spare++] = bo;
+    }
+    for (int n = 0; n < num_spare; n++)
+        gbm_surface_release_buffer(p->gbm.surface, spare[n]);
+    MP_VERBOSE(ctx, "Allocated %d more swapchain buffers\n", num_spare);
+    update_framebuffer_from_bo(ctx, new_bo);
+
     if (!vo_drm_acquire_crtc(ctx->vo->drm)) {
         MP_ERR(ctx, "Failed to set CRTC for connector %u: %s\n",
                drm->connector->connector_id, mp_strerror(errno));
