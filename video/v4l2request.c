@@ -15,6 +15,7 @@
  * License along with mpv.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include <libavutil/dict.h>
 #include <libavutil/hwcontext.h>
 
 #include "hwdec.h"
@@ -23,7 +24,17 @@ static struct AVBufferRef *v4l2request_create_standalone(struct mpv_global *glob
         struct mp_log *log, struct hwcontext_create_dev_params *params)
 {
     AVBufferRef* ref = NULL;
-    av_hwdevice_ctx_create(&ref, AV_HWDEVICE_TYPE_V4L2REQUEST, NULL, NULL, 0);
+    AVDictionary *opts = NULL;
+
+    // This device is for copy-back decoding (v4l2request-copy): every frame
+    // is read by the CPU.
+    av_dict_set(&opts, "cached", "1", 0);
+    if (av_hwdevice_ctx_create(&ref, AV_HWDEVICE_TYPE_V4L2REQUEST, NULL, opts, 0) < 0) {
+        av_dict_free(&opts);
+        opts = NULL;
+        av_hwdevice_ctx_create(&ref, AV_HWDEVICE_TYPE_V4L2REQUEST, NULL, NULL, 0);
+    }
+    av_dict_free(&opts);
 
     return ref;
 }
