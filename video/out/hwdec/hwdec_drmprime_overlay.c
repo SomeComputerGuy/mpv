@@ -38,6 +38,8 @@
 
 extern const struct m_sub_options drm_conf;
 
+#define MAX_KEPT_HANDLES 64
+
 struct drm_frame {
     struct drm_prime_framebuffer fb;
     struct mp_image *image; // associated mpv image
@@ -57,7 +59,55 @@ struct priv {
     int display_w, display_h;
 
     struct drm_prime_handle_refs handle_refs;
+
+    uint32_t kept_handles[MAX_KEPT_HANDLES];
+    int num_kept_handles;
+    void *kept_pool; // the pool's AVHWFramesContext, as an identity only
 };
+
+static void drop_kept_handles(struct priv *p, int num)
+{
+    for (int n = 0; n < num; n++) {
+        drm_prime_remove_handle_ref(&p->handle_refs, p->kept_handles[n]);
+        if (!drm_prime_get_handle_ref_count(&p->handle_refs, p->kept_handles[n]))
+            drmCloseBufferHandle(p->ctx->fd, p->kept_handles[n]);
+    }
+    p->num_kept_handles -= num;
+    memmove(p->kept_handles, p->kept_handles + num,
+            p->num_kept_handles * sizeof(p->kept_handles[0]));
+}
+
+static void drop_all_kept_handles(struct priv *p)
+{
+    if (p->ctx)
+        drop_kept_handles(p, p->num_kept_handles);
+    p->kept_pool = NULL;
+}
+
+static void keep_handles(struct priv *p, struct drm_prime_framebuffer *fb,
+                         struct mp_image *image)
+{
+    void *pool = image->hwctx ? image->hwctx->data : NULL;
+
+    if (pool != p->kept_pool)
+        drop_kept_handles(p, p->num_kept_handles);
+    p->kept_pool = pool;
+    if (!pool)
+        return;
+
+    for (int i = 0; i < AV_DRM_MAX_PLANES; i++) {
+        uint32_t handle = fb->gem_handles[i];
+        bool kept = !handle;
+        for (int n = 0; n < p->num_kept_handles && !kept; n++)
+            kept = p->kept_handles[n] == handle;
+        if (kept)
+            continue;
+        if (p->num_kept_handles == MAX_KEPT_HANDLES)
+            drop_kept_handles(p, 1);
+        drm_prime_add_handle_ref(&p->handle_refs, handle);
+        p->kept_handles[p->num_kept_handles++] = handle;
+    }
+}
 
 static void set_current_frame(struct ra_hwdec *hw, struct drm_frame *frame)
 {
@@ -191,6 +241,7 @@ static int overlay_frame(struct ra_hwdec *hw, struct mp_image *hw_image,
                 ret = -1;
                 goto fail;
             }
+            keep_handles(p, &next_frame.fb, hw_image);
 
             if (request) {
                 drm_object_set_property(request, p->ctx->drmprime_video_plane, "FB_ID", next_frame.fb.fb_id);
@@ -218,8 +269,10 @@ static int overlay_frame(struct ra_hwdec *hw, struct mp_image *hw_image,
     } else {
         disable_video_plane(hw);
 
-        while (p->old_frame.fb.fb_id)
+        while (p->current_frame.image || p->last_frame.image ||
+               p->old_frame.image || p->old_frame.fb.fb_id)
           set_current_frame(hw, NULL);
+        drop_all_kept_handles(p);
     }
 
     set_current_frame(hw, &next_frame);
@@ -235,7 +288,10 @@ static void uninit(struct ra_hwdec *hw)
     struct priv *p = hw->priv;
 
     disable_video_plane(hw);
-    set_current_frame(hw, NULL);
+    while (p->current_frame.image || p->last_frame.image ||
+           p->old_frame.image || p->old_frame.fb.fb_id)
+      set_current_frame(hw, NULL);
+    drop_all_kept_handles(p);
 
     hwdec_devices_remove(hw->devs, &p->hwctx);
     av_buffer_unref(&p->hwctx.av_device_ref);
