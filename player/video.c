@@ -692,6 +692,10 @@ static void update_avsync_before_frame(struct MPContext *mpctx)
         if (mpctx->time_frame < -0.2 || opts->untimed ||
             (vo->driver->caps & VO_CAP_UNTIMED))
             mpctx->time_frame = 0;
+        // As with display sync: if the second frame comes late after the
+        // restart, disregard the timing of the first one.
+        if (mpctx->num_past_frames == 1 && mpctx->time_frame < 0)
+            mpctx->time_frame = 0;
     }
 }
 
