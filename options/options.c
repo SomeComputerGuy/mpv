@@ -551,6 +551,7 @@ static const m_option_t mp_opts[] = {
         .flags = UPDATE_PRIORITY},
 #endif
     {"media-controls", OPT_BOOL(media_controls)},
+    {"mlock", OPT_BOOL(mlock)},
     {"config", OPT_BOOL(load_config), .flags = M_OPT_PRE_PARSE},
     {"config-dir", OPT_STRING(force_configdir),
         .flags = M_OPT_NOCFG | M_OPT_PRE_PARSE | M_OPT_FILE},

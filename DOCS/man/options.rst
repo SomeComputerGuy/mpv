@@ -8522,6 +8522,18 @@ Miscellaneous
 
     Default: yes (except for libmpv)
 
+``--mlock=<yes|no>``
+    (Linux only)
+    Keep the memory of the process in RAM once it has been used: its code,
+    the code of the libraries it loads and its data. Then playback never
+    waits for the kernel to read code back from a slow disk, for example
+    while that disk is busy writing. Needs ``RLIMIT_MEMLOCK`` set to
+    ``unlimited`` or ``CAP_IPC_LOCK``; else mpv prints a warning and plays
+    without it. With libmpv, this applies to the whole host process.
+    This option is read at program start only.
+
+    Default: no
+
 ``--force-media-title=<string>``
     Force the contents of the ``media-title`` property to this value. Useful
     for scripts which want to set a title, without overriding the user's

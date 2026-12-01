@@ -378,6 +378,7 @@ typedef struct MPOpts {
     struct w32_register_opts *w32_register_opts;
     int w32_priority;
     bool media_controls;
+    bool mlock;
 
     struct mp_bluray_opts *stream_bluray_opts;
     struct cdda_opts *stream_cdda_opts;

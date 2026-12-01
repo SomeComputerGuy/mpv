@@ -23,6 +23,15 @@
 #include <string.h>
 #include <locale.h>
 
+#ifdef __linux__
+#include <errno.h>
+#include <linux/capability.h>
+#include <sys/mman.h>
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
+
 #include "config.h"
 
 #include <libplacebo/config.h>
@@ -335,6 +344,37 @@ struct MPContext *mp_create(void)
     return mpctx;
 }
 
+static void lock_memory(struct MPContext *mpctx)
+{
+#if defined(__linux__) && defined(MCL_ONFAULT)
+    struct rlimit rl;
+    if (getrlimit(RLIMIT_MEMLOCK, &rl) == 0 && rl.rlim_cur != rl.rlim_max) {
+        rl.rlim_cur = rl.rlim_max;
+        setrlimit(RLIMIT_MEMLOCK, &rl);
+    }
+    struct __user_cap_header_struct hdr = { _LINUX_CAPABILITY_VERSION_3, 0 };
+    struct __user_cap_data_struct cap[_LINUX_CAPABILITY_U32S_3] = {0};
+    bool cap_lock = syscall(SYS_capget, &hdr, cap) == 0 &&
+                    (cap[CAP_TO_INDEX(CAP_IPC_LOCK)].effective &
+                     CAP_TO_MASK(CAP_IPC_LOCK));
+    // With a finite limit, MCL_FUTURE would make every mapping past the
+    // limit fail.
+    if (!cap_lock && (getrlimit(RLIMIT_MEMLOCK, &rl) != 0 ||
+                      rl.rlim_cur != RLIM_INFINITY)) {
+        MP_WARN(mpctx, "--mlock needs RLIMIT_MEMLOCK unlimited or "
+                "CAP_IPC_LOCK, not locking memory.\n");
+        return;
+    }
+    if (mlockall(MCL_CURRENT | MCL_FUTURE | MCL_ONFAULT)) {
+        MP_WARN(mpctx, "mlockall failed: %s\n", mp_strerror(errno));
+        return;
+    }
+    MP_VERBOSE(mpctx, "Memory locked.\n");
+#else
+    MP_WARN(mpctx, "--mlock is not supported on this system.\n");
+#endif
+}
+
 // Finish mpctx initialization. This must be done after setting up all options.
 // Some of the initializations depend on the options, and can't be changed or
 // undone later.
@@ -416,6 +456,9 @@ int mp_initialize(struct MPContext *mpctx, char **options)
     }
 
     MP_STATS(mpctx, "start init");
+
+    if (opts->mlock)
+        lock_memory(mpctx);
 
 #if HAVE_COCOA
     mpv_handle *ctx = mp_new_client(mpctx->clients, "mac");
