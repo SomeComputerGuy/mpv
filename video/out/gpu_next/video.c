@@ -2467,6 +2467,7 @@ void mppl_video_init_hwdecs(struct mppl_video *p, struct mp_hwdec_devices *devs,
         .log = p->log,
         .global = p->global,
         .ra_ctx = p->ra_ctx,
+        .no_overlays = true,
     };
     ra_hwdec_ctx_init(&p->hwdec_ctx, devs, gl_opts->hwdec_interop, load_all_by_default);
 }

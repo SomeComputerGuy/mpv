@@ -239,6 +239,9 @@ int ra_hwdec_validate_drivers_only_opt(struct mp_log *log,
 static void load_add_hwdec(struct ra_hwdec_ctx *ctx, struct mp_hwdec_devices *devs,
                            const struct ra_hwdec_driver *drv, bool is_auto)
 {
+    if (ctx->no_overlays && drv->overlay_frame)
+        return;
+
     // Don't load duplicate hwdecs
     for (int j = 0; j < ctx->num_hwdecs; j++) {
         if (ctx->hwdecs[j]->driver == drv)
