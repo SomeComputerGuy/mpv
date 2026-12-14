@@ -1257,9 +1257,16 @@ static bool render_frame(struct vo *vo)
         target += shift;
         due_taken = false;
     }
+    int64_t drop_time = now;
+    if (!follows && duration >= 0 && in->vsync_grid && in->vsync_interval > 1 &&
+        now - in->vsync_grid < MP_TIME_S_TO_NS(1))
+    {
+        int64_t vsyncs = (now - in->vsync_grid) / in->vsync_interval;
+        drop_time = in->vsync_grid + vsyncs * in->vsync_interval;
+    }
     // "normal" strict drop threshold, or the frame cannot be displayed in
     // time because of the frames before it.
-    bool lost = end_time < now || due_taken;
+    bool lost = end_time < drop_time || due_taken;
     // What the swapchain cannot hide of the lateness is taken out by a frame
     // that gives up its vsync, the queue then drains by one. That takes a
     // frame that would be shown.
