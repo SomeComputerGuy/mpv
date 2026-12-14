@@ -14,6 +14,7 @@ struct ra_hwdec_ctx {
     struct mp_log *log;
     struct mpv_global *global;
     struct ra_ctx *ra_ctx;
+    bool no_overlays;
 
     bool loading_done;
     struct ra_hwdec **hwdecs;
