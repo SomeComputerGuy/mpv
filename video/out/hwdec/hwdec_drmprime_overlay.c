@@ -23,6 +23,8 @@
 #include <math.h>
 #include <stdbool.h>
 
+#include <drm_fourcc.h>
+#include <libavutil/dict.h>
 #include <libavutil/hwcontext.h>
 #include <libavutil/hwcontext_drm.h>
 
@@ -336,6 +338,40 @@ err:
 }
 
 #if HAVE_V4L2REQUEST
+static bool plane_has_format(struct drm_object *plane, uint32_t format,
+                             uint64_t modifier)
+{
+    drmModePropertyBlobPtr blob = drm_object_get_property_blob(plane, "IN_FORMATS");
+    bool found = false;
+
+    if (!blob)
+        return false;
+
+    struct drm_format_modifier_blob *data = blob->data;
+    if (blob->length >= sizeof(*data) &&
+        data->formats_offset + (uint64_t)data->count_formats * sizeof(uint32_t) <= blob->length &&
+        data->modifiers_offset +
+        (uint64_t)data->count_modifiers * sizeof(struct drm_format_modifier) <= blob->length)
+    {
+        uint32_t *formats = (uint32_t *)((char *)data + data->formats_offset);
+        struct drm_format_modifier *mods =
+            (struct drm_format_modifier *)((char *)data + data->modifiers_offset);
+
+        for (uint32_t m = 0; m < data->count_modifiers && !found; m++) {
+            if (mods[m].modifier != modifier)
+                continue;
+            for (uint32_t n = 0; n < 64 && !found; n++) {
+                uint64_t index = (uint64_t)mods[m].offset + n;
+                found = (mods[m].formats & (1ULL << n)) &&
+                        index < data->count_formats && formats[index] == format;
+            }
+        }
+    }
+
+    drmModeFreePropertyBlob(blob);
+    return found;
+}
+
 static int init_v4l2request(struct ra_hwdec *hw)
 {
     struct priv *p = hw->priv;
@@ -355,9 +391,31 @@ static int init_v4l2request(struct ra_hwdec *hw)
      *
      * FIXME: Create hwdevice based on type in AVCodecHWConfig
      */
+    // The AFBC layout of the decoders' frames (FFmpeg hwcontext_v4l2request).
+    uint64_t afbc = DRM_FORMAT_MOD_ARM_AFBC(AFBC_FORMAT_MOD_BLOCK_SIZE_16x16 |
+                                            AFBC_FORMAT_MOD_SPARSE |
+                                            AFBC_FORMAT_MOD_SPLIT);
+    AVDictionary *opts = NULL;
+    if (plane_has_format(p->ctx->drmprime_video_plane, DRM_FORMAT_YUV420_8BIT, afbc) &&
+        plane_has_format(p->ctx->drmprime_video_plane, DRM_FORMAT_YUV420_10BIT, afbc))
+    {
+        MP_VERBOSE(hw, "The video plane takes AFBC frames, asking the decoder for them.\n");
+        av_dict_set(&opts, "afbc", "1", 0);
+    }
+
     ret = av_hwdevice_ctx_create(&p->hwctx.av_device_ref,
                                  AV_HWDEVICE_TYPE_V4L2REQUEST,
-                                 NULL, NULL, 0);
+                                 NULL, opts, 0);
+    if (ret < 0 && opts) {
+        MP_VERBOSE(hw, "Creating the hwdevice with AFBC failed (%s), "
+                   "retrying without it.\n", av_err2str(ret));
+        av_dict_free(&opts);
+        opts = NULL;
+        ret = av_hwdevice_ctx_create(&p->hwctx.av_device_ref,
+                                     AV_HWDEVICE_TYPE_V4L2REQUEST,
+                                     NULL, NULL, 0);
+    }
+    av_dict_free(&opts);
     if (ret < 0) {
         MP_VERBOSE(hw, "Failed to create hwdevice_ctx: %s\n", av_err2str(ret));
         goto err;
