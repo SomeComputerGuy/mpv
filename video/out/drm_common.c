@@ -512,7 +512,7 @@ static void restore_sdr(struct vo_drm_state *drm)
     vo_drm_set_colorspace_blob(drm->vo, &sdr);
     int ret = drmModeAtomicCommit(drm->fd, atomic_ctx->request, DRM_MODE_ATOMIC_ALLOW_MODESET, drm);
     if (ret)
-        MP_VERBOSE(drm, "Failed to commit atomic request: %s\n", mp_strerror(ret));
+        MP_VERBOSE(drm, "Failed to commit atomic request: %s\n", mp_strerror(-ret));
 }
 
 static bool setup_connector(struct vo_drm_state *drm, const drmModeRes *res,

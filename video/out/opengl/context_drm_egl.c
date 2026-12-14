@@ -340,7 +340,7 @@ static void queue_flip(struct ra_ctx *ctx, struct gbm_frame *frame)
     }
     int ret = drmModeAtomicCommit(drm->fd, atomic_ctx->request, flags, drm);
     if (ret) {
-        MP_WARN(ctx->vo, "Failed to commit atomic request: %s\n", mp_strerror(ret));
+        MP_WARN(ctx->vo, "Failed to commit atomic request: %s\n", mp_strerror(-ret));
         if (set_color)
             frame->color = p->committed_color;
     }
