@@ -323,6 +323,31 @@ void mpgl_osd_generate(struct mpgl_osd *ctx, struct mp_osd_res res, double pts,
     ctx->stereo_mode = stereo_mode;
 }
 
+// The area of the OSD resolution that the parts of the last
+// mpgl_osd_generate() call cover (empty if there are none). Returns false if
+// they are drawn elsewhere as well.
+bool mpgl_osd_get_bounds(struct mpgl_osd *ctx, struct mp_rect *rc)
+{
+    int div[2];
+    mp_get_3d_side_by_side(ctx->stereo_mode, div);
+    if (div[0] != 1 || div[1] != 1)
+        return false;
+
+    *rc = (struct mp_rect){0};
+    for (int n = 0; n < MAX_OSD_PARTS; n++) {
+        struct mpgl_osd_part *part = ctx->parts[n];
+        for (int i = 0; i < part->num_subparts; i++) {
+            struct sub_bitmap *b = &part->subparts[i];
+            struct mp_rect brc = {b->x, b->y, b->x + b->dw, b->y + b->dh};
+            if (rc->x1 > rc->x0 && rc->y1 > rc->y0)
+                mp_rect_union(rc, &brc);
+            else
+                *rc = brc;
+        }
+    }
+    return true;
+}
+
 // See osd_resize() for remarks. This function is an optional optimization too.
 void mpgl_osd_resize(struct mpgl_osd *ctx, struct mp_osd_res res, int stereo_mode)
 {

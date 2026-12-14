@@ -136,6 +136,10 @@ struct ra_hwdec_driver {
     // hw_image==src==dst==NULL is passed to clear the overlay.
     int (*overlay_frame)(struct ra_hwdec *hw, struct mp_image *hw_image,
                          struct mp_rect *src, struct mp_rect *dst, bool newframe);
+    // Optional. Called after a frame was rendered around the overlay. Outside
+    // of drawn (in target pixels), the target holds the overlay's colorkey or
+    // black. drawn is NULL if that area is not known.
+    void (*overlay_drawn)(struct ra_hwdec *hw, const struct mp_rect *drawn);
 };
 
 extern const struct ra_hwdec_driver *const ra_hwdec_drivers[];

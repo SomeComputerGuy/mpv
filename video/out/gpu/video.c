@@ -272,6 +272,7 @@ struct gl_video {
     struct ra_hwdec_ctx hwdec_ctx;
     struct ra_hwdec_mapper *hwdec_mapper;
     struct ra_hwdec *hwdec_overlay;
+    bool screenshot_active; // the target of gl_video_render_frame() is not the screen
     bool hwdec_active;
 
     bool dsi_warned;
@@ -3652,6 +3653,9 @@ done:
 
     debug_check_gl(p, "after video rendering");
 
+    struct mp_rect drawn = {0};
+    bool drawn_known = p->hwdec_overlay && !(c.r | c.g | c.b);
+
     if (p->osd && (flags & (RENDER_FRAME_SUBS | RENDER_FRAME_OSD))) {
         // If we haven't actually drawn anything so far, then we technically
         // need to consider this the start of a new pass. Let's call it a
@@ -3667,6 +3671,7 @@ done:
 
         pass_draw_osd(p, osd_flags, flags, p->osd_pts, p->osd_rect, fbo, true);
         debug_check_gl(p, "after OSD rendering");
+        drawn_known = drawn_known && mpgl_osd_get_bounds(p->osd, &drawn);
     }
 
     p->broken_frame |= gl_sc_error_state(p->sc);
@@ -3675,6 +3680,14 @@ done:
         // error has occurred
         float color[4] = {0.0, 0.05, 0.5, 1.0};
         p->ra->fns->clear(p->ra, fbo->tex, color, &target_rc);
+        drawn_known = false;
+    }
+
+    if (p->hwdec_overlay && p->hwdec_overlay->driver->overlay_drawn &&
+        !p->screenshot_active)
+    {
+        p->hwdec_overlay->driver->overlay_drawn(p->hwdec_overlay,
+                                                drawn_known ? &drawn : NULL);
     }
 
     p->frames_rendered++;
@@ -3765,7 +3778,9 @@ void gl_video_screenshot(struct gl_video *p, struct vo_frame *frame,
         flags |= RENDER_FRAME_OSD;
     if (args->scaled)
         flags |= RENDER_SCREEN_COLOR;
+    p->screenshot_active = true;
     gl_video_render_frame(p, nframe, &(struct ra_fbo){target}, flags);
+    p->screenshot_active = false;
 
     res = mp_image_alloc(mpfmt, params.w, params.h);
     if (!res)
