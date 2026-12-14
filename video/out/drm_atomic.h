@@ -76,6 +76,13 @@ struct drm_atomic_context {
 
     drmModeAtomicReq *request;
 
+    bool draw_plane_partial;
+    bool draw_plane_rect_sent;
+    bool draw_plane_not_whole;
+    bool draw_plane_partial_disabled;
+    bool draw_plane_empty_refused;
+    int draw_plane_partial_crtc[4]; // x, y, w, h on the CRTC; w or h 0: nothing is drawn
+
     struct drm_atomic_state old_state;
 };
 
