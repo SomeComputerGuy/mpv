@@ -19,5 +19,6 @@ bool mpgl_osd_draw_prepare(struct mpgl_osd *ctx, int index,
                            struct gl_shader_cache *sc);
 void mpgl_osd_draw_finish(struct mpgl_osd *ctx, int index,
                           struct gl_shader_cache *sc, const struct ra_fbo *fbo);
+bool mpgl_osd_get_bounds(struct mpgl_osd *ctx, struct mp_rect *rc);
 
 #endif
