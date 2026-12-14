@@ -475,9 +475,12 @@ static int get_req_frames(struct MPContext *mpctx, bool eof)
     // Normally require at least 2 frames, so we can compute a frame duration.
     int min = 2;
 
-    // On the first frame, output a new frame as quickly as possible.
-    if (mpctx->video_pts == MP_NOPTS_VALUE)
-        return min;
+    // On the first frame, output a new frame as quickly as possible, unless
+    // the user asked for more frames to be decoded before playback starts.
+    if (mpctx->video_pts == MP_NOPTS_VALUE) {
+        return MPCLAMP(mpctx->opts->video_start_frames, min,
+                       MP_ARRAY_SIZE(mpctx->next_frames) - 1);
+    }
 
     int req = vo_get_num_req_frames(mpctx->video_out);
     return MPCLAMP(req, min, MP_ARRAY_SIZE(mpctx->next_frames) - 1);
