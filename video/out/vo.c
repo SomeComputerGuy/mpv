@@ -1257,9 +1257,21 @@ static bool render_frame(struct vo *vo)
         target += shift;
         due_taken = false;
     }
+    // Judge the frame at the last vblank before now, not at the wakeup: a
+    // frame drawn now is shown at the next vblank at the earliest. The grid
+    // comes from the presentation feedback of the last flip, which can lag
+    // by a few flips. Without feedback (no vsync grid) now is used as before.
+    int64_t drop_time = now;
+    if (in->vsync_grid > 0 && in->prev_vsync > 0 && in->vsync_interval > 1 &&
+        now >= in->prev_vsync)
+    {
+        int64_t vsyncs = (now - in->prev_vsync) / in->vsync_interval;
+        if (vsyncs <= vo->opts->swapchain_depth + 1)
+            drop_time = in->prev_vsync + vsyncs * in->vsync_interval;
+    }
     // "normal" strict drop threshold, or the frame cannot be displayed in
     // time because of the frames before it.
-    bool lost = end_time < now || due_taken;
+    bool lost = end_time < drop_time || due_taken;
     // What the swapchain cannot hide of the lateness is taken out by a frame
     // that gives up its vsync, the queue then drains by one. That takes a
     // frame that would be shown.
