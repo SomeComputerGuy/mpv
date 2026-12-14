@@ -155,14 +155,16 @@ static int init_drmprime(struct ra_hwdec *hw)
     struct drm_opts *drm_opts = mp_get_config_group(tmp, hw->global, &drm_conf);
     const char *opt_path = drm_opts->device_path;
 
-    const char *device_path = params && params->render_fd > -1 ?
-                              drmGetRenderDeviceNameFromFd(params->render_fd) :
+    char *render_device = params && params->render_fd > -1 ?
+                          drmGetRenderDeviceNameFromFd(params->render_fd) : NULL;
+    const char *device_path = render_device ? render_device :
                               opt_path ? opt_path : "/dev/dri/renderD128";
     MP_VERBOSE(hw, "Using DRM device: %s\n", device_path);
 
     ret = av_hwdevice_ctx_create(&p->hwctx.av_device_ref,
                                  AV_HWDEVICE_TYPE_DRM,
                                  device_path, NULL, 0);
+    free(render_device);
     talloc_free(tmp);
     if (ret < 0) {
         MP_VERBOSE(hw, "Failed to create hwdevice_ctx: %s\n", av_err2str(ret));
