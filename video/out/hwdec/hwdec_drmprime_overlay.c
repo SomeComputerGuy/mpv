@@ -230,6 +230,11 @@ static void keep_handles(struct priv *p, struct drm_prime_framebuffer *fb,
     }
 }
 
+static void overlay_reset(struct ra_hwdec *hw)
+{
+    drop_all_kept_handles(hw->priv);
+}
+
 static void set_current_frame(struct ra_hwdec *hw, struct drm_frame *frame)
 {
     struct priv *p = hw->priv;
@@ -618,6 +623,7 @@ const struct ra_hwdec_driver ra_hwdec_v4l2request_overlay = {
     .init = init_v4l2request,
     .overlay_frame = overlay_frame,
     .overlay_drawn = overlay_drawn,
+    .overlay_reset = overlay_reset,
     .uninit = uninit,
 };
 #endif

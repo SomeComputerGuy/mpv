@@ -133,6 +133,11 @@ struct ra_hwdec_driver {
     // of drawn (in target pixels), the target holds the overlay's colorkey or
     // black. drawn is NULL if that area is not known.
     void (*overlay_drawn)(struct ra_hwdec *hw, const struct mp_rect *drawn);
+    // Optional. Called when the VO loads hwdecs for a decoder format and the
+    // load is not probing: drop references held for a previous frame pool.
+    // Frames of that pool still queued may be shown again; they are kept
+    // again when they arrive.
+    void (*overlay_reset)(struct ra_hwdec *hw);
 };
 
 extern const struct ra_hwdec_driver *const ra_hwdec_drivers[];
