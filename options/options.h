@@ -278,6 +278,7 @@ typedef struct MPOpts {
     int autosync;
     int frame_dropping;
     bool video_latency_hacks;
+    int video_start_frames;
     int term_osd;
     int term_show_tracks;
     int term_show_editions;

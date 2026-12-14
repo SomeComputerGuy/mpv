@@ -829,6 +829,7 @@ static const m_option_t mp_opts[] = {
         {"decoder", 2},
         {"decoder+vo", 3})},
     {"video-latency-hacks", OPT_BOOL(video_latency_hacks)},
+    {"video-start-frames", OPT_INT(video_start_frames), M_RANGE(2, 10)},
 
     {"untimed", OPT_BOOL(untimed)},
 
@@ -1070,6 +1071,7 @@ static const struct MPOpts mp_default_opts = {
     .default_max_pts_correction = -1,
     .initial_audio_sync = true,
     .frame_dropping = 1,
+    .video_start_frames = 2,
     .term_osd = 2,
     .term_osd_bar_chars = "[-+-]",
     .consolecontrols = true,

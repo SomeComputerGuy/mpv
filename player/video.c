@@ -193,8 +193,11 @@ int init_video_decoder(struct MPContext *mpctx, struct track *track)
     if (!track->dec)
         goto err_out;
 
+    int extra_frames = MPCLAMP(mpctx->opts->video_start_frames, 2,
+                               MP_ARRAY_SIZE(mpctx->next_frames) - 1) - 2;
     if (sh_stream_dependent_sibling(track->stream))
-        mp_decoder_wrapper_set_extra_hw_frames(track->dec, MP_ENHANCEMENT_PAIR_QUEUE_MAX);
+        extra_frames += MP_ENHANCEMENT_PAIR_QUEUE_MAX;
+    mp_decoder_wrapper_set_extra_hw_frames(track->dec, extra_frames);
 
     if (!mp_decoder_wrapper_reinit(track->dec))
         goto err_out;
@@ -475,9 +478,12 @@ static int get_req_frames(struct MPContext *mpctx, bool eof)
     // Normally require at least 2 frames, so we can compute a frame duration.
     int min = 2;
 
-    // On the first frame, output a new frame as quickly as possible.
-    if (mpctx->video_pts == MP_NOPTS_VALUE)
-        return min;
+    // On the first frame, output a new frame as quickly as possible, unless
+    // the user asked for more frames to be decoded before playback starts.
+    if (mpctx->video_pts == MP_NOPTS_VALUE) {
+        return MPCLAMP(mpctx->opts->video_start_frames, min,
+                       MP_ARRAY_SIZE(mpctx->next_frames) - 1);
+    }
 
     int req = vo_get_num_req_frames(mpctx->video_out);
     return MPCLAMP(req, min, MP_ARRAY_SIZE(mpctx->next_frames) - 1);

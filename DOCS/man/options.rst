@@ -1307,6 +1307,17 @@ Video
         ``--vo=vdpau`` has its own code for the ``vo`` framedrop mode. Slight
         differences to other VOs are possible.
 
+``--video-start-frames=<2-10>``
+    Decode this many frames before the first frame is shown after the start of
+    playback or a seek (default: 2). A hardware decoder that is slower for the
+    first frames of a stream than for the rest then has frames in hand instead
+    of falling behind the display, which drops frames. The frames held take
+    decoder surfaces (see ``--hwdec-extra-frames``). Every seek also waits for
+    this many frames after the target before the first one is shown: low frame
+    rate or live streams start that many frame durations later. Has no
+    effect with ``--untimed``, ``--video-latency-hacks``, or VOs that do
+    not support frame lookahead.
+
 ``--video-latency-hacks=<yes|no>``
     Enable some things which tend to reduce video latency by 1 or 2 frames
     (default: no). Note that this option might be removed without notice once
