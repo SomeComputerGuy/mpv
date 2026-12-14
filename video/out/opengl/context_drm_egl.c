@@ -319,6 +319,19 @@ static void update_framebuffer_from_bo(struct ra_ctx *ctx, struct gbm_bo *bo)
     drm->fb = fb;
 }
 
+static void set_draw_plane_whole(struct vo_drm_state *drm,
+                                 struct drm_atomic_context *atomic_ctx)
+{
+    drm_object_set_property(atomic_ctx->request, atomic_ctx->draw_plane, "SRC_X", 0);
+    drm_object_set_property(atomic_ctx->request, atomic_ctx->draw_plane, "SRC_Y", 0);
+    drm_object_set_property(atomic_ctx->request, atomic_ctx->draw_plane, "SRC_W", drm->width << 16);
+    drm_object_set_property(atomic_ctx->request, atomic_ctx->draw_plane, "SRC_H", drm->height << 16);
+    drm_object_set_property(atomic_ctx->request, atomic_ctx->draw_plane, "CRTC_X", 0);
+    drm_object_set_property(atomic_ctx->request, atomic_ctx->draw_plane, "CRTC_Y", 0);
+    drm_object_set_property(atomic_ctx->request, atomic_ctx->draw_plane, "CRTC_W", drm->mode.mode.hdisplay);
+    drm_object_set_property(atomic_ctx->request, atomic_ctx->draw_plane, "CRTC_H", drm->mode.mode.vdisplay);
+}
+
 static void queue_flip(struct ra_ctx *ctx, struct gbm_frame *frame)
 {
     struct vo_drm_state *drm = ctx->vo->drm;
@@ -338,7 +351,62 @@ static void queue_flip(struct ra_ctx *ctx, struct gbm_frame *frame)
         vo_drm_set_colorspace_blob(ctx->vo, &frame->color);
         flags |= DRM_MODE_ATOMIC_ALLOW_MODESET;
     }
+
+    bool partial = atomic_ctx->draw_plane_partial;
+    bool empty = partial && (!atomic_ctx->draw_plane_partial_crtc[2] ||
+                             !atomic_ctx->draw_plane_partial_crtc[3]);
+    bool sent = atomic_ctx->draw_plane_rect_sent;
+    if (empty && atomic_ctx->draw_plane_empty_refused) {
+        // Showing no draw plane was refused: show the whole plane instead.
+        partial = false;
+        empty = false;
+        sent = false;
+    }
+    if (!sent && atomic_ctx->draw_plane_not_whole) {
+        // The last successful flip left the plane not whole and no rect was
+        // sent for this flip (e.g. the overlay ended): send the whole plane.
+        set_draw_plane_whole(drm, atomic_ctx);
+        sent = true;
+    }
+    if (empty) {
+        drm_object_set_property(atomic_ctx->request, atomic_ctx->draw_plane, "FB_ID", 0);
+        drm_object_set_property(atomic_ctx->request, atomic_ctx->draw_plane, "CRTC_ID", 0);
+    }
+
     int ret = drmModeAtomicCommit(drm->fd, atomic_ctx->request, flags, drm);
+    if (ret && partial) {
+        int err = errno;
+        if (empty) {
+            if (!atomic_ctx->draw_plane_empty_refused) {
+                MP_VERBOSE(ctx->vo, "Commit with an empty draw plane rect failed (%d: %s), showing the whole plane.\n",
+                           err, mp_strerror(err));
+                atomic_ctx->draw_plane_empty_refused = true;
+            }
+            drm_object_set_property(atomic_ctx->request, atomic_ctx->draw_plane, "FB_ID", drm->fb->id);
+            drm_object_set_property(atomic_ctx->request, atomic_ctx->draw_plane, "CRTC_ID", atomic_ctx->crtc->id);
+        } else {
+            MP_WARN(ctx->vo, "Commit with a partial draw plane rect (%d,%d %dx%d) failed (%d: %s), retrying with the whole plane.\n",
+                    atomic_ctx->draw_plane_partial_crtc[0],
+                    atomic_ctx->draw_plane_partial_crtc[1],
+                    atomic_ctx->draw_plane_partial_crtc[2],
+                    atomic_ctx->draw_plane_partial_crtc[3], err, mp_strerror(err));
+        }
+        set_draw_plane_whole(drm, atomic_ctx);
+        ret = drmModeAtomicCommit(drm->fd, atomic_ctx->request, flags, drm);
+        if (!ret) {
+            atomic_ctx->draw_plane_not_whole = false;
+            if (!empty && err == EINVAL)
+                atomic_ctx->draw_plane_partial_disabled = true;
+        }
+    } else if (!ret && sent) {
+        atomic_ctx->draw_plane_not_whole = partial;
+    }
+
+    atomic_ctx->draw_plane_partial = false;
+    atomic_ctx->draw_plane_rect_sent = false;
+    memset(atomic_ctx->draw_plane_partial_crtc, 0,
+           sizeof(atomic_ctx->draw_plane_partial_crtc));
+
     if (ret) {
         MP_WARN(ctx->vo, "Failed to commit atomic request: %s\n", mp_strerror(ret));
         if (set_color)

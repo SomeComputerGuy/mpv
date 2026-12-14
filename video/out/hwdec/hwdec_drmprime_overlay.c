@@ -29,11 +29,13 @@
 #include "video/hwdec.h"
 #include "common/msg.h"
 #include "options/m_config.h"
+#include "options/options.h"
 #include "mpv/render_gl.h"
 #include "video/out/drm_atomic.h"
 #include "video/out/drm_common.h"
 #include "video/out/drm_prime.h"
 #include "video/out/gpu/hwdec.h"
+#include "video/out/vo.h"
 #include "video/mp_image.h"
 
 extern const struct m_sub_options drm_conf;
@@ -57,7 +59,122 @@ struct priv {
     int display_w, display_h;
 
     struct drm_prime_handle_refs handle_refs;
+
+    struct mp_rect drawn_before[2]; // of the frames that may still be flipped
 };
+
+static drmModeAtomicReq *get_request(struct ra_hwdec *hw)
+{
+    struct mpv_opengl_drm_params_v2 *drm_params =
+        ra_get_native_resource(hw->ra_ctx->ra, "drm_params_v2");
+    if (!drm_params || !drm_params->atomic_request_ptr)
+        return NULL;
+    return *drm_params->atomic_request_ptr;
+}
+
+// The VO's atomic context: the request the hwdec writes into is the VO's, and
+// queue_flip() reads its draw-plane state from there. NULL when the VO has
+// none (another context type then handles the flip).
+static struct drm_atomic_context *get_vo_atomic_ctx(struct ra_hwdec *hw)
+{
+    struct vo *vo = hw->ra_ctx->vo;
+    struct priv *p = hw->priv;
+    struct drm_atomic_context *ctx;
+    if (!vo || !vo->drm)
+        return NULL;
+    ctx = vo->drm->atomic_context;
+    if (!ctx || !ctx->draw_plane || !p->ctx || !p->ctx->draw_plane ||
+        ctx->draw_plane->id != p->ctx->draw_plane->id)
+        return NULL;
+    return ctx;
+}
+
+static void set_draw_plane_rect(struct ra_hwdec *hw, drmModeAtomicReq *request,
+                                struct mp_rect rc)
+{
+    struct priv *p = hw->priv;
+    struct drm_object *plane = p->ctx->draw_plane;
+    struct mpv_opengl_drm_draw_surface_size *size =
+        ra_get_native_resource(hw->ra_ctx->ra, "drm_draw_surface_size");
+    struct drm_atomic_context *vo_ctx = get_vo_atomic_ctx(hw);
+    struct mp_rect full = {0, 0, size->width, size->height};
+    int x0 = rc.x0 * (int64_t)p->display_w / size->width;
+    int y0 = rc.y0 * (int64_t)p->display_h / size->height;
+    int x1 = (rc.x1 * (int64_t)p->display_w + size->width - 1) / size->width;
+    int y1 = (rc.y1 * (int64_t)p->display_h + size->height - 1) / size->height;
+
+    drm_object_set_property(request, plane, "SRC_X",  rc.x0 << 16);
+    drm_object_set_property(request, plane, "SRC_Y",  rc.y0 << 16);
+    drm_object_set_property(request, plane, "SRC_W",  mp_rect_w(rc) << 16);
+    drm_object_set_property(request, plane, "SRC_H",  mp_rect_h(rc) << 16);
+    drm_object_set_property(request, plane, "CRTC_X", x0);
+    drm_object_set_property(request, plane, "CRTC_Y", y0);
+    drm_object_set_property(request, plane, "CRTC_W", x1 - x0);
+    drm_object_set_property(request, plane, "CRTC_H", y1 - y0);
+
+    if (vo_ctx) {
+        vo_ctx->draw_plane_partial = !mp_rect_equals(&rc, &full);
+        vo_ctx->draw_plane_rect_sent = true;
+        vo_ctx->draw_plane_partial_crtc[0] = x0;
+        vo_ctx->draw_plane_partial_crtc[1] = y0;
+        vo_ctx->draw_plane_partial_crtc[2] = x1 - x0;
+        vo_ctx->draw_plane_partial_crtc[3] = y1 - y0;
+    }
+}
+
+static void overlay_drawn(struct ra_hwdec *hw, const struct mp_rect *drawn)
+{
+    struct priv *p = hw->priv;
+
+    // Only the VO's own draw surface holds nothing but the OSD
+    if (!hw->ra_ctx->vo || !p->ctx || !p->ctx->draw_plane ||
+        !p->display_w || !p->display_h)
+        return;
+
+    drmModeAtomicReq *request = get_request(hw);
+    struct mpv_opengl_drm_draw_surface_size *size =
+        ra_get_native_resource(hw->ra_ctx->ra, "drm_draw_surface_size");
+    if (!request || !size)
+        return;
+
+    struct drm_atomic_context *vo_ctx = get_vo_atomic_ctx(hw);
+
+    // Partial rects were refused: queue_flip() sends the whole plane.
+    if (vo_ctx && vo_ctx->draw_plane_partial_disabled)
+        return;
+
+    struct mp_rect full = {0, 0, size->width, size->height};
+
+    struct mp_rect rc = full;
+    // drawn_before covers the frames a swapchain of this depth may still flip
+    bool history = hw->ra_ctx->vo->opts->swapchain_depth <=
+                   (int)MP_ARRAY_SIZE(p->drawn_before) + 1;
+    if (drawn && p->current_frame.image && history) {
+        rc = *drawn;
+        for (int n = 0; n < MP_ARRAY_SIZE(p->drawn_before); n++) {
+            if (mp_rect_w(p->drawn_before[n]) > 0 && mp_rect_h(p->drawn_before[n]) > 0) {
+                if (mp_rect_w(rc) > 0 && mp_rect_h(rc) > 0)
+                    mp_rect_union(&rc, &p->drawn_before[n]);
+                else
+                    rc = p->drawn_before[n];
+            }
+        }
+        p->drawn_before[1] = p->drawn_before[0];
+        p->drawn_before[0] = *drawn;
+        if (!mp_rect_intersection(&rc, &full)) {
+            rc = (struct mp_rect){0};
+        } else {
+            rc.x0 = MP_ALIGN_DOWN(rc.x0, 2);
+            rc.y0 = MP_ALIGN_DOWN(rc.y0, 2);
+            rc.x1 = MPMIN(MP_ALIGN_UP(rc.x1, 2), full.x1);
+            rc.y1 = MPMIN(MP_ALIGN_UP(rc.y1, 2), full.y1);
+        }
+    } else {
+        p->drawn_before[0] = p->drawn_before[1] = full;
+    }
+
+    set_draw_plane_rect(hw, request, rc);
+}
 
 static void set_current_frame(struct ra_hwdec *hw, struct drm_frame *frame)
 {
@@ -223,6 +340,8 @@ static int overlay_frame(struct ra_hwdec *hw, struct mp_image *hw_image,
     }
 
     set_current_frame(hw, &next_frame);
+    if (!hw_image)
+        overlay_drawn(hw, NULL);
     return 0;
 
  fail:
@@ -331,5 +450,6 @@ const struct ra_hwdec_driver ra_hwdec_drmprime_overlay = {
     .device_type = AV_HWDEVICE_TYPE_DRM,
     .init = init,
     .overlay_frame = overlay_frame,
+    .overlay_drawn = overlay_drawn,
     .uninit = uninit,
 };
