@@ -1075,6 +1075,13 @@ static enum AVPixelFormat get_format_hwdec(struct AVCodecContext *avctx,
     enum AVPixelFormat select = AV_PIX_FMT_NONE;
     for (int i = 0; fmt[i] != AV_PIX_FMT_NONE; i++) {
         if (ctx->hwdec.pix_fmt == fmt[i]) {
+            if (ctx->hwdec_devs && !ctx->hwdec.copying) {
+                struct hwdec_imgfmt_request params = {
+                    .imgfmt = pixfmt2imgfmt(fmt[i]),
+                    .probing = false,
+                };
+                hwdec_devices_request_for_img_fmt(ctx->hwdec_devs, &params);
+            }
             if (init_generic_hwaccel(avctx, fmt[i]) < 0)
                 break;
             select = fmt[i];

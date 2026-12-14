@@ -136,6 +136,11 @@ struct ra_hwdec_driver {
     // hw_image==src==dst==NULL is passed to clear the overlay.
     int (*overlay_frame)(struct ra_hwdec *hw, struct mp_image *hw_image,
                          struct mp_rect *src, struct mp_rect *dst, bool newframe);
+    // Optional. Called when the VO loads hwdecs for a decoder format and the
+    // load is not probing: drop references held for a previous frame pool.
+    // Frames of that pool still queued may be shown again; they are kept
+    // again when they arrive.
+    void (*overlay_reset)(struct ra_hwdec *hw);
 };
 
 extern const struct ra_hwdec_driver *const ra_hwdec_drivers[];

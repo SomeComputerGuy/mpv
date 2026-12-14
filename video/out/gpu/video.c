@@ -4534,6 +4534,14 @@ void gl_video_load_hwdecs_for_img_fmt(struct gl_video *p, struct mp_hwdec_device
 {
     mp_assert(p->hwdec_ctx.ra_ctx);
     ra_hwdec_ctx_load_fmt(&p->hwdec_ctx, devs, params);
+    // Probing loads must not drop handles of the pool now playing.
+    if (!params->probing) {
+        for (int n = 0; n < p->hwdec_ctx.num_hwdecs; n++) {
+            struct ra_hwdec *hwdec = p->hwdec_ctx.hwdecs[n];
+            if (hwdec->driver->overlay_reset)
+                hwdec->driver->overlay_reset(hwdec);
+        }
+    }
 }
 
 struct mp_image_params *gl_video_get_target_params_ptr(struct gl_video *p)
